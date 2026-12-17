@@ -1,10 +1,10 @@
-import { World, WIDTH, HEIGHT, PLAYER_HEALTH, BOLT_COOLDOWN } from "./engine.js";
+import { World, WIDTH, HEIGHT, PLAYER_HEALTH, BOLT_COOLDOWN, WARRIOR_HEALTH } from "./engine.js";
 import { createCharacterAnimator } from "./animation.js";
 
 const canvas = document.querySelector("#game");
 const ctx = canvas.getContext("2d");
 const characters = createCharacterAnimator(() => document.createElement("canvas"));
-const ui = Object.fromEntries(["health", "health-fill", "souls", "coins", "bolt-status", "bolt-fill", "objective-progress", "objective-icon", "floor-label", "game-status", "overlay", "overlay-kicker", "overlay-title", "overlay-description", "overlay-hint", "play-button", "pause-button", "restart-button", "toast", "shop", "summon-button", "shop-close", "shop-message"].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(["health", "health-fill", "souls", "coins", "bolt-status", "bolt-fill", "objective-progress", "objective-icon", "floor-label", "game-status", "overlay", "overlay-kicker", "overlay-title", "overlay-description", "overlay-hint", "play-button", "pause-button", "restart-button", "toast", "shop", "summon-button", "summon-archer-button", "shop-close", "shop-message"].map(id => [id, document.getElementById(id)]));
 const sprite = new Image();
 sprite.src = "assets/necromancer.png";
 sprite.onerror = () => notify("Player artwork could not load. Using the spirit form.");
@@ -18,7 +18,9 @@ function loadSprite(path, name) {
   return image;
 }
 const boorSprite = loadSprite("assets/boor%20runt.png", "Boor runt");
+const acidLeachSprite = loadSprite("assets/acid%20leach..png", "Acid Leach");
 const warriorSprite = loadSprite("assets/warrior.png", "Skeleton");
+const archerSprite = loadSprite("assets/archer..png", "Archer");
 const bannerSprite = loadSprite("assets/banner.png", "Banner");
 let world = new World();
 let mode = "ready";
@@ -113,6 +115,16 @@ function drawPlatform(f) {
     if (Math.sin(x) > .3) rect(x + 2, f.y + 27, 3, 10 + Math.sin(x) * 8, "#3e5637");
   }
 }
+function drawChest(chest) {
+  glow(chest.x, chest.y - 17, 43, "#e7c96a33");
+  rect(chest.x - 20, chest.y - 27, 40, 24, "#59442a");
+  rect(chest.x - 18, chest.y - 25, 36, 7, "#977347");
+  rect(chest.x - 22, chest.y - 19, 44, 16, "#745633");
+  rect(chest.x - 20, chest.y - 17, 40, 11, "#8b673a");
+  rect(chest.x - 3, chest.y - 24, 6, 19, "#d4b75e");
+  rect(chest.x - 22, chest.y - 19, 44, 3, "#c2a454");
+  rect(chest.x - 3, chest.y - 12, 6, 7, "#e6ce78");
+}
 function drawLadder(l) {
   rect(l.x - 22, l.top, 6, l.bottom - l.top, "#111b14");
   rect(l.x + 16, l.top, 6, l.bottom - l.top, "#111b14");
@@ -126,16 +138,21 @@ function drawEnemy(e, t) {
   if (e.hp <= 0) return;
   ctx.save(); ctx.translate(e.x + 17, e.y + 32); ctx.scale(e.dir, 1);
   const sway = Math.sin(t * (e.mode === "chase" || e.mode === "charge" ? 10 : 4) + e.id) * 3;
-  const artwork = e.type === "boor" ? boorSprite : enemySprite;
+  const artwork = e.type === "boor" ? boorSprite : e.type === "leach" ? acidLeachSprite : enemySprite;
   glow(0, 0, 65, e.windup > 0 || e.mode === "charge" ? "#df6c4930" : "#b5d7a80b");
   if (artwork.complete && artwork.naturalWidth) {
     ctx.save();
-    ctx.translate(0, 32);
-    ctx.scale(-1, 1);
     ctx.filter = e.hit > 0 ? "brightness(2)" : "none";
     ctx.shadowColor = "#bccb9270";
     ctx.shadowBlur = 3;
-    characters.draw(ctx, artwork, e.type, e.animation);
+    if (e.type === "leach") {
+      ctx.scale(-1, 1);
+      ctx.drawImage(artwork, -25, -32, 50, 64);
+    } else {
+      ctx.translate(0, 32);
+      ctx.scale(-1, 1);
+      characters.draw(ctx, artwork, e.type, e.animation);
+    }
     ctx.restore();
   } else {
     ctx.fillStyle = e.hit > 0 ? "#becd9e" : "#352c2a";
@@ -152,25 +169,30 @@ function drawEnemy(e, t) {
     ctx.beginPath(); ctx.arc(10, -5, 46, -.9, .8); ctx.stroke();
   }
   ctx.restore();
-  if (e.hp < 8) { rect(e.x - 3, e.y - 14, 42, 3, "#141c15"); rect(e.x - 3, e.y - 14, 42 * e.hp / 8, 3, "#ba9d79"); }
+  const maxHealth = e.type === "leach" ? 6 : 8;
+  if (e.hp < maxHealth) { rect(e.x - 3, e.y - 14, 42, 3, "#141c15"); rect(e.x - 3, e.y - 14, 42 * e.hp / maxHealth, 3, e.type === "leach" ? "#95d782" : "#ba9d79"); }
 }
 function drawSkeleton(s) {
-  const hasArtwork = warriorSprite.complete && warriorSprite.naturalWidth;
+  const archer = s.type === "archer";
+  const artwork = archer ? archerSprite : warriorSprite;
+  const hasArtwork = artwork.complete && artwork.naturalWidth;
   ctx.save();
   ctx.translate(s.x + s.w / 2, s.y + s.h);
   ctx.scale(s.dir, 1);
   glow(0, -55, 110, "#a9e3ca20");
-  ctx.scale(1.7, 1.7);
+  const scale = archer ? 1 : 1.7;
+  ctx.scale(scale, scale);
   if (hasArtwork) {
     ctx.filter = s.hit > 0 ? "brightness(2)" : "none";
-    characters.draw(ctx, warriorSprite, "warrior", s.animation);
+    characters.draw(ctx, artwork, archer ? "archer" : "warrior", s.animation);
   } else {
     rect(-14, -49, 28, 49, "#b8c5a5");
     rect(-8, -43, 16, 8, "#26352b");
   }
   ctx.restore();
   const healthY = s.y + s.h - (hasArtwork ? 88 : 92);
-  if (s.hp < 20) { rect(s.x - 3, healthY, 42, 3, "#141c15"); rect(s.x - 3, healthY, 42 * s.hp / 20, 3, "#a9e3ca"); }
+  const maxHealth = archer ? 5 : WARRIOR_HEALTH;
+  if (s.hp < maxHealth) { rect(s.x - 3, healthY, 42, 3, "#141c15"); rect(s.x - 3, healthY, 42 * s.hp / maxHealth, 3, "#a9e3ca"); }
 }
 function drawPlayer(p, t) {
   ctx.save(); ctx.translate(p.x + p.w / 2, p.y + p.h);
@@ -201,7 +223,7 @@ function draw(t) {
   camera.x += (targetX - camera.x) * .09;
   camera.y += (targetY - camera.y) * .09;
   ctx.save(); ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
-  ctx.drawImage(masonry, 0, 0);
+  for (let x = 0; x < world.width; x += masonry.width) ctx.drawImage(masonry, x, 0);
   for (let offset = 0; offset < world.width; offset += WIDTH) {
     for (const [x,y] of windows) drawWindow(x + offset,y);
   }
@@ -216,6 +238,7 @@ function draw(t) {
   ctx.fillStyle = "#b5c29a"; ctx.font = "24px Georgia"; ctx.textAlign = "center"; ctx.fillText(unlocked ? "✧" : "◇", exit.x, exit.y - 65);
   for (const l of world.ladders) drawLadder(l);
   for (const f of world.platforms) drawPlatform(f);
+  for (const chest of world.chests) drawChest(chest);
   if (world.banner) {
     const b = world.banner;
     if (bannerSprite.complete && bannerSprite.naturalWidth) ctx.drawImage(bannerSprite, b.x - 65, b.y - 145, 130, 145);
@@ -252,6 +275,18 @@ function draw(t) {
     ctx.strokeStyle = "#a9de7a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(b.x - Math.sign(b.vx) * 33,b.y); ctx.lineTo(b.x,b.y); ctx.stroke();
     ctx.fillStyle = "#e9ffd3"; ctx.beginPath(); ctx.ellipse(b.x,b.y,9,5,0,0,Math.PI*2); ctx.fill();
   }
+  for (const arrow of world.arrows) {
+    const direction = Math.sign(arrow.vx);
+    ctx.strokeStyle = "#d1b987"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(arrow.x - direction * 28, arrow.y); ctx.lineTo(arrow.x, arrow.y); ctx.stroke();
+    ctx.fillStyle = "#e3e3d4"; ctx.beginPath(); ctx.moveTo(arrow.x + direction * 6, arrow.y);
+    ctx.lineTo(arrow.x - direction * 2, arrow.y - 4); ctx.lineTo(arrow.x - direction * 2, arrow.y + 4); ctx.closePath(); ctx.fill();
+  }
+  for (const projectile of world.acidProjectiles) {
+    glow(projectile.x, projectile.y, 22, "#9ee35b88");
+    ctx.fillStyle = "#b8ec68"; ctx.beginPath(); ctx.ellipse(projectile.x, projectile.y, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#e5ff9d"; ctx.beginPath(); ctx.arc(projectile.x, projectile.y, 2, 0, Math.PI * 2); ctx.fill();
+  }
   for (const particle of world.particles) { ctx.globalAlpha = Math.min(1,particle.life * 2); rect(particle.x,particle.y,3,3,particle.color); }
   ctx.globalAlpha = 1;
   for (let i = 0; i < 7; i++) {
@@ -277,9 +312,10 @@ function overlay(kicker, title, description, button) {
   ui["overlay-hint"].textContent = "THE HOUSE WILL BE WAITING.";
   ui.overlay.hidden = false;
 }
-function start() {
-  if (mode !== "paused") {
+function start(level) {
+  if (mode !== "paused" || level !== undefined) {
     world = new World();
+    if (level !== undefined && level !== 1) world.loadLevel(level);
     camera = { x: 0, y: HEIGHT - 720 };
     toastUntil = 0;
     ui.toast.textContent = "";
@@ -303,7 +339,7 @@ function pause() {
     ui["pause-button"].setAttribute("aria-label", "Resume game");
   } else if (mode === "paused") start();
 }
-ui["play-button"].addEventListener("click", start);
+ui["play-button"].addEventListener("click", () => start());
 ui["pause-button"].addEventListener("click", pause);
 ui["restart-button"].addEventListener("click", () => { mode = "ready"; start(); });
 function closeShop() {
@@ -318,7 +354,17 @@ ui["summon-button"].addEventListener("click", () => {
   if (world.summonSkeleton()) closeShop();
   else ui["shop-message"].textContent = world.events.at(-1);
 });
+ui["summon-archer-button"].addEventListener("click", () => {
+  if (world.summonArcher()) closeShop();
+  else ui["shop-message"].textContent = world.events.at(-1);
+});
 document.addEventListener("keydown", event => {
+  const levelKey = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
+  if (levelKey) {
+    event.preventDefault();
+    if (!event.repeat && mode !== "ready") start(Number(levelKey[1]));
+    return;
+  }
   if (world.shopOpen && (event.code === "Escape" || event.code === "KeyE")) {
     event.preventDefault(); closeShop(); return;
   }
@@ -373,9 +419,6 @@ function frame(now) {
     if (world.state === "dead") {
       mode = "dead"; ui["pause-button"].disabled = true;
       overlay("THE DARKNESS TAKES ITS DUE", "Not all souls escape.", `You released ${world.souls} of ${world.enemies.length} souls in level ${world.level}. The manor offers you another chance.`, "RISE AGAIN →");
-    } else if (world.state === "won") {
-      mode = "won"; ui["pause-button"].disabled = true;
-      overlay("THE RESTLESS ARE FREE.", "At last, the house sleeps.", "Both seals are broken. The restless are free. Your work here is done.", "WALK THE HALLS AGAIN →");
     }
   }
   if (now > toastUntil) ui.toast.classList.remove("visible");

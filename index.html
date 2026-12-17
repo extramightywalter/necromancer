@@ -22,16 +22,18 @@
         <div class="game-frame">
           <div class="scene-top"><span><i></i> BLACKTHORN MANOR</span><span id="floor-label">THE LOWER HALLS</span></div>
           <div class="viewport">
-            <canvas id="game" width="1280" height="720" tabindex="0" aria-label="Haunted house platformer. Use A and D to move, W, up arrow, or Space to jump or climb, E for melee or to open the banner, F for a projectile."></canvas>
+            <canvas id="game" width="1280" height="720" tabindex="0" aria-label="Haunted house platformer. Start on level one, then use number keys 1 through 9 to jump to a level. Use A and D to move, W, up arrow, or Space to jump or climb, E for melee or to open the banner, and F for a projectile."></canvas>
             <div class="hud"><div class="health-panel"><span class="hud-label">VITAL ESSENCE</span><div class="health-line"><span class="heart">✦</span><div class="health-track"><div id="health-fill"></div></div><b id="health">15 <small>/ 15</small></b></div></div><div class="soul-panel"><span class="soul-icon">◇</span><b id="souls">0 <small>/ 8</small></b><span class="hud-label">SOULS RELEASED</span><span id="coins" class="coin-count">0 COINS</span></div></div>
             <div class="ability-bar"><div class="ability"><kbd>E</kbd><span>GRAVE TOUCH<small>2 damage · 6 from behind</small></span></div><div class="ability"><kbd>F</kbd><span>SOUL BOLT<small id="bolt-status">READY · 3 DAMAGE</small></span><div class="cooldown-track"><i id="bolt-fill"></i></div></div></div>
             <div class="overlay" id="overlay">
-              <span class="overlay-rune">⟡</span><p class="eyebrow" id="overlay-kicker">STEP INTO THE UNKNOWN</p><h2 id="overlay-title">The house remembers.</h2><p id="overlay-description">Release the eight restless souls.<br>Find the sealed doorway in the highest hall.</p><button class="primary-button" id="play-button">ENTER THE HOLLOW <span>→</span></button><span class="overlay-hint" id="overlay-hint">HEADPHONES OPTIONAL. COURAGE REQUIRED.</span>
+              <span class="overlay-rune">⟡</span><p class="eyebrow" id="overlay-kicker">STEP INTO THE UNKNOWN</p><h2 id="overlay-title">The house remembers.</h2><p id="overlay-description">Release every restless soul.<br>Descend into an ever-changing manor.</p><button class="primary-button" id="play-button">ENTER THE HOLLOW <span>→</span></button><span class="overlay-hint" id="overlay-hint">HEADPHONES OPTIONAL. COURAGE REQUIRED.</span>
             </div>
             <div class="overlay shop" id="shop" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
               <p class="eyebrow">THE BANNER OF THE DEAD</p><h2 id="shop-title">Summon an ally</h2>
-              <p>Skeleton · 20 health · 6 damage</p>
+              <p>Skeleton · 20 health · 3 damage</p>
               <button class="primary-button" id="summon-button">SKELETON · 2 COINS</button>
+              <p>Archer · 5 health · 9 damage every 2 seconds</p>
+              <button class="primary-button" id="summon-archer-button">ARCHER · 2 COINS</button>
               <button class="shop-close" id="shop-close">CLOSE</button>
               <p id="shop-message" role="status"></p>
             </div>
@@ -40,8 +42,8 @@
           <div class="scene-bottom"><span><span class="live-dot"></span><span id="game-status">AWAITING YOUR ARRIVAL</span></span><button id="pause-button" aria-label="Pause game" disabled>Ⅱ <span>PAUSE</span></button><button id="restart-button" aria-label="Restart game">↻ <span>RESTART</span></button></div>
         </div>
         <aside>
-          <section class="guide-section"><p class="eyebrow"><span>01</span> YOUR OBJECTIVE</p><h2>Put the house<br> to rest.</h2><p>Release every enemy, ascend the manor, and break the seal. A deeper hall awaits beyond.</p><div class="objective"><span id="objective-icon">◇</span><div>Release the souls<small id="objective-progress">0 of 8 souls set free</small></div></div><div class="objective muted"><span>⌑</span><div>Find your way out<small>The upper hall awaits</small></div></div></section>
-          <section class="guide-section controls"><p class="eyebrow"><span>02</span> THE DARK ARTS</p><div><span>Move</span><span><kbd>A</kbd><kbd>D</kbd><em>or</em><kbd>←</kbd><kbd>→</kbd></span></div><div><span>Jump / climb up</span><span><kbd>W</kbd><kbd>↑</kbd><kbd>Space</kbd></span></div><div><span>Climb down</span><span><kbd>S</kbd><em>or</em><kbd>↓</kbd></span></div><div><span>Melee / banner</span><kbd>E</kbd></div><div><span>Soul bolt <small>5s recharge</small></span><kbd>F</kbd></div><div><span>Pause / restart</span><span><kbd>Esc</kbd><em>/</em><kbd>R</kbd></span></div></section>
+          <section class="guide-section"><p class="eyebrow"><span>01</span> YOUR OBJECTIVE</p><h2>Put the house<br> to rest.</h2><p>Release every enemy, ascend the manor, and break the seal. The next level grows larger and brings new halls to explore.</p><div class="objective"><span id="objective-icon">◇</span><div>Release the souls<small id="objective-progress">0 of 8 souls set free</small></div></div><div class="objective muted"><span>⌑</span><div>Find your way out<small>The next level awaits</small></div></div></section>
+          <section class="guide-section controls"><p class="eyebrow"><span>02</span> THE DARK ARTS</p><div><span>Move</span><span><kbd>A</kbd><kbd>D</kbd><em>or</em><kbd>←</kbd><kbd>→</kbd></span></div><div><span>Jump / climb up</span><span><kbd>W</kbd><kbd>↑</kbd><kbd>Space</kbd></span></div><div><span>Climb down</span><span><kbd>S</kbd><em>or</em><kbd>↓</kbd></span></div><div><span>Melee / banner</span><kbd>E</kbd></div><div><span>Soul bolt <small>5s recharge</small></span><kbd>F</kbd></div><div><span>Jump to level after starting on level one</span><span><kbd>1</kbd>–<kbd>9</kbd></span></div><div><span>Pause / restart</span><span><kbd>Esc</kbd><em>/</em><kbd>R</kbd></span></div></section>
           <section class="tip"><span>✧</span><div><h3>A LITTLE WICKED WISDOM</h3><p>Strike from the shadows. A melee attack from behind deals <strong>triple damage.</strong></p></div></section>
         </aside>
       </section>

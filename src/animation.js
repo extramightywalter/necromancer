@@ -20,6 +20,14 @@ const rigs = {
       { joint: [108, 128], points: [[112, 121], [166, 120], [166, 174], [119, 174]], role: "shield" },
     ],
   },
+  archer: {
+    bounds: [-52, -100, 104, 100], facing: 1,
+    parts: [
+      { joint: [191, 352], points: [[159, 338], [213, 351], [205, 405], [184, 470], [102, 470], [125, 389]], role: "backLeg" },
+      { joint: [236, 359], points: [[213, 351], [253, 352], [315, 424], [301, 505], [211, 505], [236, 453], [262, 426]], role: "frontLeg" },
+      { joint: [258, 301], points: [[254, 282], [328, 289], [365, 259], [470, 258], [470, 418], [350, 409], [305, 365], [255, 354]], role: "weapon" },
+    ],
+  },
   claw: {
     bounds: [-31, -89, 62, 89], facing: -1,
     parts: [
@@ -41,6 +49,7 @@ const rigs = {
 const actions = {
   necromancer: ["idle", "run", "jump", "attack"],
   warrior: ["idle", "run", "jump", "attack"],
+  archer: ["idle", "run", "jump", "shoot"],
   claw: ["idle", "run", "attack"],
   boor: ["idle", "run", "attack", "charge"],
 };
@@ -50,8 +59,8 @@ export function animationState(actor, kind, moving) {
     if (actor.mode === "charge") return "charge";
     if (actor.mode === "windup") return "attack";
   }
-  if (actor.swing > 0) return "attack";
-  if ((kind === "necromancer" || kind === "warrior") && !actor.grounded && !actor.climbing) return "jump";
+  if (actor.swing > 0) return kind === "archer" ? "shoot" : "attack";
+  if ((kind === "necromancer" || kind === "warrior" || kind === "archer") && !actor.grounded && !actor.climbing) return "jump";
   return moving ? "run" : "idle";
 }
 
@@ -59,10 +68,10 @@ export function advanceAnimation(actor, kind, dt, moving) {
   const state = animationState(actor, kind, moving);
   if (actor.animation?.state !== state) actor.animation = { state, elapsed: 0, frame: 0 };
   else actor.animation.elapsed += dt;
-  const duration = state === "attack" ? (kind === "boor" ? 1 : kind === "necromancer" ? .22 : .32) :
+  const duration = state === "attack" || state === "shoot" ? (kind === "boor" ? 1 : kind === "necromancer" ? .22 : .32) :
     state === "jump" ? .4 : state === "idle" ? 1 : state === "charge" ? .28 : .4;
   const frame = Math.floor(actor.animation.elapsed / (duration / FRAME_COUNT));
-  actor.animation.frame = state === "attack" || state === "jump" ? Math.min(3, frame) : frame % FRAME_COUNT;
+  actor.animation.frame = state === "attack" || state === "shoot" || state === "jump" ? Math.min(3, frame) : frame % FRAME_COUNT;
 }
 
 function polygon(ctx, points) {
@@ -74,6 +83,11 @@ function polygon(ctx, points) {
 
 function pose(state, frame, facing) {
   const stride = [0, 1, 0, -1][frame];
+  if (state === "shoot") return {
+    weapon: [-.28, -.16, .08, 0][frame] * facing,
+    frontLeg: -.08 * facing, backLeg: .08 * facing,
+    lean: [-.04, -.08, .05, 0][frame] * facing, bob: 0,
+  };
   if (state === "attack") return {
     weapon: [-1.25, -.9, -.45, 0][frame] * facing,
     shield: [-.2, -.15, -.08, 0][frame] * facing,

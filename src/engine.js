@@ -4,6 +4,10 @@ export const WIDTH = 3200;
 export const HEIGHT = 1460;
 export const PLAYER_HEALTH = 15;
 export const BOLT_COOLDOWN = 5;
+export const WARRIOR_HEALTH = 20;
+export const WARRIOR_DAMAGE = 3;
+const ACID_LEACH_HEALTH = 6;
+const ACID_LEACH_DAMAGE = 5;
 
 export const platforms = [
   { x: 0, y: 1280, w: 850 }, { x: 1030, y: 1280, w: 1070 }, { x: 2300, y: 1280, w: 900 },
@@ -23,27 +27,27 @@ export const exit = { x: 3010, y: 320 };
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const down = (input, ...keys) => keys.some(key => input.held.has(key));
-const secondPlatforms = [
-  ...platforms,
-  ...platforms.map(f => ({ ...f, x: f.x + WIDTH })),
-  { x: 3160, y: 320, w: 1840 },
-];
-const secondLadders = [...ladders, ...ladders.map(l => ({ ...l, x: l.x + WIDTH }))];
-const secondExit = { x: exit.x + WIDTH, y: exit.y };
 const banner = { x: WIDTH, y: 1280 };
 const WARRIOR_SPACING = 134;
 const WARRIOR_HEIGHT = 80;
+const WARRIOR_COOLDOWN = 1.1;
+const ARCHER_COOLDOWN = 2;
 const warriorTop = s => s.y + s.h - WARRIOR_HEIGHT;
 const firstSpawns = [[680,1280],[1500,1280],[1100,1040],[2240,1040],[1430,800],[2560,800],[2050,560],[2770,320]];
-const secondSpawns = [
-  [680,1280],[1500,1280],[1100,1040],[2240,1040],[1430,800],[2560,800],
-  [2050,560],[2770,320],[3880,1280],[4700,1280],[4300,1040],
-  [5440,1040],[4630,800],[5760,800],[5250,560],[5970,320],
-];
+const floorHeights = new Set([1280, 1040, 800, 560, 320]);
+
+function seededRandom(seed) {
+  let value = seed >>> 0;
+  return () => {
+    value = (value * 1664525 + 1013904223) >>> 0;
+    return value / 4294967296;
+  };
+}
 
 export class World {
-  constructor({ random = Math.random } = {}) {
+  constructor({ random = Math.random, seed = Math.floor(Math.random() * 4294967296) } = {}) {
     this.random = random;
+    this.seed = seed;
     this.player = { x: 110, y: 1210, w: 34, h: 70, vx: 0, vy: 0, dir: 1, hp: PLAYER_HEALTH, grounded: true, climbing: false, invulnerable: 0, melee: 0, bolt: 0, swing: 0 };
     this.events = [];
     this.coins = 0;
@@ -53,18 +57,68 @@ export class World {
   }
 
   loadLevel(level) {
+    const survivors = (this.skeletons || []).filter(s => s.hp > 0);
     this.level = level;
-    this.width = level === 1 ? WIDTH : WIDTH * 2;
+    this.width = WIDTH * level;
     this.height = HEIGHT;
-    this.platforms = level === 1 ? platforms : secondPlatforms;
-    this.ladders = level === 1 ? ladders : secondLadders;
-    this.exit = level === 1 ? exit : secondExit;
-    this.banner = level === 2 ? banner : null;
-    this.enemies = (level === 1 ? firstSpawns : secondSpawns).map(([x,y], id) => ({
-      id, type: level === 2 && id >= 11 ? "boor" : "claw", x, y: y - 64,
-      w: 35, h: 64, dir: id % 2 ? 1 : -1, hp: 8, cooldown: 0, windup: 0, swing: 0, hit: 0, mode: "patrol",
-    }));
+    const levelRandom = seededRandom(this.seed + Math.imul(level, 0x9e3779b9));
+    if (level === 1) {
+      this.platforms = platforms.map(f => ({ ...f }));
+      this.ladders = ladders;
+      this.exit = exit;
+      this.banner = null;
+    } else {
+      this.platforms = Array.from({ length: level }, (_, tile) =>
+        platforms.map(f => ({ ...f, x: f.x + tile * WIDTH }))).flat();
+      this.platforms.push(...Array.from({ length: level - 1 }, (_, tile) => ({
+        x: WIDTH - 40 + tile * WIDTH, y: 320, w: 1840,
+      })));
+      this.ladders = Array.from({ length: level }, (_, tile) =>
+        ladders.map(l => ({ ...l, x: l.x + tile * WIDTH }))).flat();
+      this.exit = { x: this.width - 190, y: 320 };
+      this.banner = { ...banner, x: this.width / 2 };
+    }
+    for (let i = 0; i < level; i++) {
+      const x = (level - 1) * WIDTH + 180 + levelRandom() * (WIDTH - 600);
+      const y = 1160 - Math.floor(levelRandom() * 4) * 240;
+      this.platforms.push({ x, y, w: 110 + Math.floor(levelRandom() * 140) });
+    }
+    const enemyCount = level === 1 ? firstSpawns.length : level * 8;
+    const fullBoorCount = level === 1 ? 0 : level * 2 + 1;
+    const boorCount = level >= 6 ? Math.min(enemyCount - 1, Math.floor(fullBoorCount / 2)) :
+      Math.min(enemyCount - 1, fullBoorCount);
+    const leachCount = level >= 6 ? Math.floor(level / 2) :
+      level >= 4 ? 2 : 0;
+    const spawnPlatforms = this.platforms.filter(f => floorHeights.has(f.y) && f.w > 100);
+    this.enemies = Array.from({ length: enemyCount }, (_, id) => {
+      const [x, y] = level === 1 && id === 0 ? firstSpawns[id] : (() => {
+        const floor = spawnPlatforms[Math.floor(levelRandom() * spawnPlatforms.length)];
+        return [
+          floor.x + 30 + levelRandom() * (floor.w - 95),
+          floor.y,
+        ];
+      })();
+      const type = id >= enemyCount - boorCount ? "boor" :
+        id >= enemyCount - boorCount - leachCount ? "leach" : "claw";
+      return {
+        id, type, x, y: y - 64,
+        w: 35, h: 64, dir: id % 2 ? 1 : -1,
+        hp: type === "leach" ? ACID_LEACH_HEALTH : 8,
+        cooldown: 0, windup: 0, swing: 0, hit: 0, mode: "patrol",
+      };
+    });
+    this.chests = [];
+    if (level >= 2 && (level - 2) % 3 === 0) {
+      const floor = spawnPlatforms[Math.floor(levelRandom() * spawnPlatforms.length)];
+      this.chests.push({
+        x: floor.x + floor.w / 2,
+        y: floor.y,
+        value: 2 + Math.floor(levelRandom() * 3),
+      });
+    }
     this.bolts = [];
+    this.arrows = [];
+    this.acidProjectiles = [];
     this.particles = [];
     this.drops = [];
     this.skeletons = [];
@@ -74,6 +128,26 @@ export class World {
     this.checkpoint = { x: 110, y: 1210 };
     Object.assign(this.player, this.checkpoint, { vx: 0, vy: 0, dir: 1, grounded: true, climbing: false, invulnerable: 0, jumpHold: 0, swing: 0 });
     delete this.player.animation;
+    for (const skeleton of survivors) {
+      const x = this.skeletonSpawnX(this.player.x - 42, this.player.y);
+      Object.assign(skeleton, {
+        x: x ?? this.player.x, y: x === undefined ? this.height + 1 : this.player.y,
+        vx: 0, vy: 0, dir: 1, grounded: x !== undefined, climbing: false,
+        cooldown: skeleton.type === "archer" ? ARCHER_COOLDOWN : WARRIOR_COOLDOWN, swing: 0, hit: 0,
+      });
+      delete skeleton.climbLadder;
+      delete skeleton.climbDirection;
+      delete skeleton.jumpTarget;
+      delete skeleton.dropFloor;
+      delete skeleton.animation;
+      if (x === undefined) {
+        skeleton.awaitingRespawn = true;
+      } else {
+        delete skeleton.awaitingRespawn;
+      }
+      this.skeletons.push(skeleton);
+    }
+    if (survivors.some(s => s.awaitingRespawn)) this.emit("An ally is waiting for room to return.");
   }
 
   nearBanner() {
@@ -94,23 +168,35 @@ export class World {
   }
 
   summonSkeleton() {
+    return this.summonAlly("skeleton");
+  }
+
+  summonArcher() {
+    return this.summonAlly("archer");
+  }
+
+  summonAlly(kind) {
+    const name = kind === "archer" ? "an archer" : "a skeleton";
     if (!this.shopOpen || !this.nearBanner()) return false;
     if (this.coins < 2) {
-      this.emit("A skeleton requires 2 coins.");
+      this.emit(`${name[0].toUpperCase() + name.slice(1)} requires 2 coins.`);
       return false;
     }
     const x = this.skeletonSpawnX(this.player.x - 42, this.player.y);
     if (x === undefined) {
-      this.emit("There is no room to summon a skeleton.");
+      this.emit(`There is no room to summon ${name}.`);
       return false;
     }
     this.coins -= 2;
     this.skeletons.push({
       x, y: this.player.y, w: 34, h: 70,
-      vx: 0, vy: 0, dir: 1, hp: 20, grounded: true, climbing: false, cooldown: 0, swing: 0, hit: 0,
+      ...(kind === "archer" ? { type: "archer" } : {}),
+      vx: 0, vy: 0, dir: 1, hp: kind === "archer" ? 5 : WARRIOR_HEALTH,
+      grounded: true, climbing: false,
+      cooldown: kind === "archer" ? ARCHER_COOLDOWN : WARRIOR_COOLDOWN, swing: 0, hit: 0,
     });
     this.shopOpen = false;
-    this.emit("A skeleton joins you.");
+    this.emit(`${name[0].toUpperCase() + name.slice(1)} joins you.`);
     return true;
   }
 
@@ -215,7 +301,7 @@ export class World {
   updateSkeleton(s, dt) {
     if (s.hp <= 0) return;
     const previousDirection = s.dir;
-    s.cooldown = Math.max(0, s.cooldown - dt);
+    const attackCooldown = s.type === "archer" ? ARCHER_COOLDOWN : WARRIOR_COOLDOWN;
     s.swing = Math.max(0, s.swing - dt);
     s.hit = Math.max(0, s.hit - dt);
     const feet = s.y + s.h;
@@ -223,6 +309,9 @@ export class World {
       .filter(e => e.hp > 0 && Math.abs(e.y + e.h - feet) < 65 && Math.abs(e.x - s.x) < 460)
       .sort((a, b) => Math.abs(a.x - s.x) - Math.abs(b.x - s.x))[0];
     const target = enemy || this.player;
+    const canAttack = enemy && (s.type === "archer" || Math.abs(enemy.x - s.x) < 65);
+    if (s.climbing || !canAttack) s.cooldown = attackCooldown;
+    else s.cooldown = Math.max(0, s.cooldown - dt);
     if (s.climbing) {
       const l = s.climbLadder;
       if (s.climbDirection > 0 && this.skeletons.some(other => other !== s && other.hp > 0 &&
@@ -243,12 +332,16 @@ export class World {
         s.vy = 0;
       }
       return;
-    } else if (enemy && Math.abs(enemy.x - s.x) < 65) {
+    } else if (canAttack) {
       s.dir = enemy.x >= s.x ? 1 : -1;
       s.vx = 0;
       if (s.cooldown === 0) {
-        this.damageEnemy(enemy, 6);
-        s.cooldown = 1.1;
+        if (s.type === "archer") {
+          this.arrows.push({ x: s.x + s.w / 2, y: s.y + 30, vx: s.dir * 800, life: 1 });
+        } else {
+          this.damageEnemy(enemy, WARRIOR_DAMAGE);
+        }
+        s.cooldown = attackCooldown;
         s.swing = .32;
       }
     } else if (s.grounded && s.dropFloor && overlap(s, s.dropFloor)) {
@@ -368,7 +461,7 @@ export class World {
     if (s.y > this.height) {
       const x = this.skeletonSpawnX(this.checkpoint.x, this.checkpoint.y, s);
       if (x === undefined) {
-        if (!s.awaitingRespawn) this.emit("A skeleton is waiting for room to return.");
+        if (!s.awaitingRespawn) this.emit("An ally is waiting for room to return.");
         s.awaitingRespawn = true;
       } else {
         Object.assign(s, this.checkpoint, { x, vx: 0, vy: 0, climbing: false, grounded: true });
@@ -509,6 +602,26 @@ export class World {
         this.updateBoor(e, targets, dt);
         continue;
       }
+      if (e.type === "leach") {
+        e.cooldown = Math.max(0, e.cooldown - dt);
+        e.swing = Math.max(0, e.swing - dt);
+        e.hit = Math.max(0, e.hit - dt);
+        const target = targets.filter(t => Math.abs(t.y + t.h / 2 - e.y - e.h / 2) < 60 &&
+          Math.abs(t.x + t.w / 2 - e.x - e.w / 2) < 520)
+          .sort((a, b) => Math.abs(a.x - e.x) - Math.abs(b.x - e.x))[0];
+        if (target) {
+          e.dir = target.x >= e.x ? 1 : -1;
+          if (e.cooldown === 0) {
+            this.acidProjectiles.push({
+              x: e.x + e.w / 2 + e.dir * 22, y: e.y + 30,
+              vx: e.dir * 400, life: 1.5, damage: ACID_LEACH_DAMAGE,
+            });
+            e.cooldown = 2;
+            e.swing = .32;
+          }
+        }
+        continue;
+      }
       e.cooldown = Math.max(0, e.cooldown - dt);
       e.swing = Math.max(0, e.swing - dt);
       e.hit = Math.max(0, e.hit - dt);
@@ -542,22 +655,50 @@ export class World {
       if (support && next >= 0 && next + e.w <= this.width) e.x = next;
       else e.dir *= -1;
     }
-    for (const bolt of this.bolts) {
-      const oldX = bolt.x;
-      bolt.x += bolt.vx * dt;
-      bolt.life -= dt;
-      const targets = this.enemies.filter(e => e.hp > 0 && bolt.y > e.y - 5 && bolt.y < e.y + e.h + 5 &&
-        Math.max(oldX, bolt.x) >= e.x && Math.min(oldX, bolt.x) <= e.x + e.w);
-      targets.sort((a, b) => bolt.vx > 0 ? a.x - b.x : b.x - a.x);
-      if (targets.length) { this.damageEnemy(targets[0], 3); bolt.life = 0; }
+    for (const projectile of this.acidProjectiles) {
+      const oldX = projectile.x;
+      projectile.x += projectile.vx * dt;
+      projectile.life -= dt;
+      const targets = [p, ...this.skeletons.filter(s => s.hp > 0)].filter(target =>
+        projectile.y >= target.y && projectile.y <= target.y + target.h &&
+        Math.max(oldX, projectile.x) >= target.x &&
+        Math.min(oldX, projectile.x) <= target.x + target.w);
+      targets.sort((a, b) => projectile.vx > 0 ? a.x - b.x : b.x - a.x);
+      if (targets.length) {
+        const target = targets[0];
+        if (target === p) this.damagePlayer(projectile.damage);
+        else this.damageSkeleton(target, projectile.damage);
+        projectile.life = 0;
+      }
+    }
+    this.acidProjectiles = this.acidProjectiles.filter(projectile => projectile.life > 0);
+    for (const [projectiles, damage] of [[this.bolts, 3], [this.arrows, 9]]) {
+      for (const projectile of projectiles) {
+        const oldX = projectile.x;
+        projectile.x += projectile.vx * dt;
+        projectile.life -= dt;
+        const targets = this.enemies.filter(e => e.hp > 0 && projectile.y > e.y - 5 && projectile.y < e.y + e.h + 5 &&
+          Math.max(oldX, projectile.x) >= e.x && Math.min(oldX, projectile.x) <= e.x + e.w);
+        targets.sort((a, b) => projectile.vx > 0 ? a.x - b.x : b.x - a.x);
+        if (targets.length) { this.damageEnemy(targets[0], damage); projectile.life = 0; }
+      }
     }
     this.bolts = this.bolts.filter(b => b.life > 0);
+    this.arrows = this.arrows.filter(a => a.life > 0);
     for (const skeleton of this.skeletons) this.updateSkeleton(skeleton, dt);
     this.skeletons = this.skeletons.filter(s => s.hp > 0);
     this.drops = this.drops.filter(drop => {
       if (Math.abs(drop.x - (p.x + p.w / 2)) < 35 && Math.abs(drop.y - (p.y + p.h / 2)) < 55) {
         this.coins++;
         this.emit("Coin collected.");
+        return false;
+      }
+      return true;
+    });
+    this.chests = this.chests.filter(chest => {
+      if (Math.abs(chest.x - (p.x + p.w / 2)) < 42 && Math.abs(chest.y - (p.y + p.h)) < 35) {
+        this.coins += chest.value;
+        this.emit(`Chest opened · ${chest.value} coins collected.`);
         return false;
       }
       return true;
@@ -577,10 +718,9 @@ export class World {
     if (Math.abs(p.x - this.exit.x) < 65 && Math.abs(p.y + p.h - this.exit.y) < 15) {
       if (this.souls === this.enemies.length) {
         this.coins++;
-        if (this.level === 1) {
-          this.loadLevel(2);
-          this.emit("Level 1 complete · 1 coin earned. Enter the deeper halls.");
-        } else this.state = "won";
+        const completedLevel = this.level;
+        this.loadLevel(completedLevel + 1);
+        this.emit(`Level ${completedLevel} complete · 1 coin earned. Level ${this.level} awaits.`);
       }
       else if (!this.exitHint) { this.emit(`The door is sealed. Release all ${this.enemies.length} enemies.`); this.exitHint = true; }
     } else this.exitHint = false;

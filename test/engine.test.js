@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { World, platforms, exit } from "../src/engine.js";
+import { advanceAnimation } from "../src/animation.js";
 
 const input = (held = [], pressed = []) => ({ held: new Set(held), pressed: new Set(pressed) });
 function step(world, seconds, held = []) {
@@ -68,7 +69,7 @@ test("melee deals two damage in front and triple damage behind", () => {
 
 test("soul bolts deal three damage and recharge in five seconds", () => {
   const world = new World();
-  Object.assign(world.enemies[0], { x: 300, dir: 1 });
+  Object.assign(world.enemies[0], { x: 300, y: 1216, dir: 1 });
   world.shoot();
   world.shoot();
   assert.equal(world.bolts.length, 1);
@@ -177,6 +178,48 @@ test("the upper doorway leads to level two only after all eight souls are releas
   assert.equal(world.state, "playing");
 });
 
+test("surviving skeletons join the player at the next level with their health", () => {
+  const world = new World({ seed: 1 });
+  world.loadLevel(2);
+  const skeleton = { x: 1000, y: 970, w: 34, h: 70, hp: 11, dir: -1, vx: 0, vy: 0, grounded: true, climbing: false, cooldown: 0, swing: 0, hit: 0 };
+  const other = { ...skeleton, x: 1200, hp: 5 };
+  const dead = { ...skeleton, hp: 0 };
+  world.skeletons = [skeleton, other, dead];
+  world.enemies.forEach(e => { e.hp = 0; });
+  world.souls = world.enemies.length;
+  Object.assign(world.player, { x: world.exit.x, y: world.exit.y - 70 });
+  world.update(.01);
+
+  assert.equal(world.level, 3);
+  assert.deepEqual(world.skeletons, [skeleton, other]);
+  assert.deepEqual(world.skeletons.map(s => s.hp), [11, 5]);
+  for (const s of world.skeletons) {
+    assert.equal(s.y, world.player.y);
+    assert.ok(Math.abs(s.x - world.player.x) <= 150);
+    assert.ok(s.x + s.w <= world.player.x || s.x >= world.player.x + world.player.w);
+    assert.equal(s.grounded, true);
+  }
+  assert.ok(Math.abs(skeleton.x - other.x) >= 134);
+});
+
+test("skeletons wait for space at a crowded level entrance without being lost", () => {
+  const world = new World({ seed: 1 });
+  world.skeletons = Array.from({ length: 8 }, (_, i) => ({
+    x: 1000 + i * 134, y: 970, w: 34, h: 70, hp: 20 - i,
+    dir: 1, vx: 0, vy: 0, grounded: true, climbing: false, cooldown: 0, swing: 0, hit: 0,
+  }));
+  world.loadLevel(2);
+  assert.equal(world.skeletons.length, 8);
+  assert.ok(world.skeletons.some(s => s.awaitingRespawn));
+  assert.ok(world.events.some(event => event.includes("waiting for room")));
+  world.enemies = [];
+  Object.assign(world.player, { x: 750, y: 1210 });
+  step(world, 12);
+  assert.equal(world.skeletons.length, 8);
+  assert.ok(world.skeletons.every(s => !s.awaitingRespawn && s.y < world.height));
+  assert.deepEqual(world.skeletons.map(s => s.hp), [20, 19, 18, 17, 16, 15, 14, 13]);
+});
+
 test("the complete route to the exit is reachable without falling or teleporting", () => {
   const world = new World();
   for (const e of world.enemies) world.damageEnemy(e, 8);
@@ -212,6 +255,51 @@ test("level two is twice as wide with sixteen enemies including five boor runts"
   assert.equal(world.enemies.filter(e => e.type === "boor").length, 5);
   assert.equal(world.banner.x, world.width / 2);
   assert.equal(world.exit.x, 6210);
+});
+
+test("Acid Leaches first appear on level four and shoot five-damage projectiles", () => {
+  const world = new World();
+  world.loadLevel(3);
+  assert.equal(world.enemies.some(enemy => enemy.type === "leach"), false);
+  world.loadLevel(4);
+  assert.equal(world.enemies.filter(enemy => enemy.type === "leach").length, 2);
+  world.loadLevel(6);
+  assert.equal(world.enemies.filter(enemy => enemy.type === "leach").length, 3);
+  assert.equal(world.enemies.filter(enemy => enemy.type === "boor").length, 6);
+  const leach = world.enemies.find(enemy => enemy.type === "leach");
+  assert.ok(leach);
+  assert.equal(leach.hp, 6);
+
+  world.enemies = [leach];
+  Object.assign(leach, { x: 400, y: 1216, dir: 1, cooldown: 0 });
+  Object.assign(world.player, { x: 200, y: 1210, hp: 15 });
+  world.update(.01);
+  assert.equal(world.acidProjectiles.length, 1);
+  assert.equal(Math.sign(world.acidProjectiles[0].vx), -1);
+  step(world, .6);
+  assert.equal(world.player.hp, 10);
+  assert.equal(world.acidProjectiles.length, 0);
+});
+
+test("one chest appears on level two and every third level, and pays 2 to 4 coins once", () => {
+  const world = new World({ seed: 1 });
+  for (let level = 1; level <= 8; level++) {
+    world.loadLevel(level);
+    const shouldHaveChest = level >= 2 && (level - 2) % 3 === 0;
+    assert.equal(world.chests.length, shouldHaveChest ? 1 : 0, `level ${level}`);
+    if (!shouldHaveChest) continue;
+
+    const chest = world.chests[0];
+    assert.ok(chest.value >= 2 && chest.value <= 4);
+    world.enemies = [];
+    Object.assign(world.player, { x: chest.x - 17, y: chest.y - 70 });
+    const coins = world.coins;
+    world.update(.01);
+    assert.equal(world.coins, coins + chest.value);
+    assert.equal(world.chests.length, 0);
+    world.update(.01);
+    assert.equal(world.coins, coins + chest.value);
+  }
 });
 
 test("coins drop at the specified probabilities and are collected by the player", () => {
@@ -251,6 +339,112 @@ test("the banner requires two coins and summons a skeleton without attacking", (
   assert.equal(world.coins, 0);
   assert.equal(world.shopOpen, false);
   assert.equal(world.skeletons[0].hp, 20);
+});
+
+test("skeletons recharge before every attack, including after idle time", () => {
+  for (const [kind, cooldown] of [["skeleton", 1.1], ["archer", 2]]) {
+    const world = new World();
+    world.loadLevel(2);
+    const enemy = world.enemies[0];
+    world.enemies = [];
+    Object.assign(world.player, { x: world.banner.x - 17, y: 1210 });
+    world.coins = 2;
+    world.shopOpen = true;
+    assert.equal(world.summonAlly(kind), true);
+
+    const ally = world.skeletons[0];
+    const tick = () => world.updateSkeleton(ally, 1 / 120);
+    for (let i = 0; i < Math.ceil(cooldown * 2 * 120); i++) tick();
+
+    world.enemies = [enemy];
+    Object.assign(enemy, { x: ally.x + 45, y: 1216, hp: 100 });
+    tick();
+    assert.equal(enemy.hp, 100);
+    assert.equal(world.arrows.length, 0);
+
+    const firstWaitFrames = Math.floor((ally.cooldown - 0.02) * 120);
+    for (let i = 0; i < firstWaitFrames; i++) tick();
+    assert.equal(enemy.hp, 100);
+    assert.equal(world.arrows.length, 0);
+
+    for (let i = 0; i < 10; i++) tick();
+    if (kind === "archer") {
+      assert.equal(enemy.hp, 100);
+      assert.equal(world.arrows.length, 1);
+    } else {
+      assert.equal(enemy.hp, 100 - 3);
+    }
+
+    const nextWaitFrames = Math.floor((ally.cooldown - 0.02) * 120);
+    for (let i = 0; i < nextWaitFrames; i++) tick();
+    assert.equal(enemy.hp, kind === "archer" ? 100 : 97);
+    assert.equal(world.arrows.length, kind === "archer" ? 1 : 0);
+    for (let i = 0; i < 10; i++) tick();
+    assert.equal(enemy.hp, kind === "archer" ? 100 : 94);
+    assert.equal(world.arrows.length, kind === "archer" ? 2 : 0);
+  }
+});
+
+test("the banner sells an archer that survives level changes with its health", () => {
+  const world = new World({ seed: 1 });
+  world.loadLevel(2);
+  Object.assign(world.player, { x: world.banner.x - 17, y: 1210 });
+  world.shopOpen = true;
+  world.coins = 1;
+  assert.equal(world.summonArcher(), false);
+  assert.equal(world.coins, 1);
+  assert.match(world.events.at(-1), /2 coins/);
+  world.coins = 2;
+  assert.equal(world.summonArcher(), true);
+  const archer = world.skeletons[0];
+  assert.equal(archer.hp, 5);
+  assert.equal(archer.type, "archer");
+  assert.equal(world.shopOpen, false);
+  assert.equal(world.coins, 0);
+  world.damageSkeleton(archer, 3);
+  world.loadLevel(3);
+  assert.equal(world.skeletons[0], archer);
+  assert.equal(archer.hp, 2);
+  world.damageSkeleton(archer, 6);
+  world.loadLevel(4);
+  assert.equal(world.skeletons.length, 0);
+});
+
+test("archers fire arrows in both directions for nine damage with a two-second cooldown", () => {
+  for (const dir of [-1, 1]) {
+    const world = isolated();
+    const enemy = world.enemies[0];
+    Object.assign(enemy, { x: 400 + dir * 200, y: 1216, hp: 30, dir: -dir, mode: "recover", cooldown: 100, type: "boor" });
+    const archer = { type: "archer", x: 400, y: 1210, w: 34, h: 70, hp: 5, dir, vx: 0, vy: 0, grounded: true, climbing: false, cooldown: 0, swing: 0, hit: 0 };
+    world.skeletons.push(archer);
+    world.update(1 / 120);
+    assert.equal(world.arrows.length, 1);
+    assert.equal(Math.sign(world.arrows[0].vx), dir);
+    assert.equal(enemy.hp, 30, "the arrow must travel before dealing damage");
+    assert.equal(archer.animation.state, "shoot");
+    step(world, .4);
+    assert.equal(enemy.hp, 21);
+    assert.equal(world.arrows.length, 0);
+    step(world, 1.5);
+    assert.equal(enemy.hp, 21);
+    assert.ok(archer.cooldown > 0);
+    step(world, .5);
+    assert.equal(enemy.hp, 12);
+  }
+});
+
+test("archers animate walking, jumping, and shooting", () => {
+  const archer = { grounded: true, climbing: false, swing: 0 };
+  advanceAnimation(archer, "archer", .1, true);
+  assert.equal(archer.animation.state, "run");
+  archer.grounded = false;
+  advanceAnimation(archer, "archer", .1, false);
+  assert.equal(archer.animation.state, "jump");
+  archer.swing = .32;
+  advanceAnimation(archer, "archer", .1, false);
+  assert.equal(archer.animation.state, "shoot");
+  advanceAnimation(archer, "archer", .1, false);
+  assert.ok(archer.animation.frame > 0);
 });
 
 test("boor winds up in a fixed direction, charges for eight damage, and recovers", () => {
@@ -293,7 +487,7 @@ test("boor charges can damage and launch skeletons", () => {
   assert.ok(skeleton.y < 1210);
 });
 
-test("skeletons attack enemies for six damage and can be hurt by wardens", () => {
+test("skeletons attack enemies for three damage and can be hurt by wardens", () => {
   const world = new World();
   world.loadLevel(2);
   const enemy = world.enemies[0];
@@ -303,10 +497,12 @@ test("skeletons attack enemies for six damage and can be hurt by wardens", () =>
   const skeleton = { x: 155, y: 1210, w: 34, h: 70, hp: 20, dir: 1, vx: 0, vy: 0, grounded: true, climbing: false, cooldown: 0, hit: 0 };
   world.skeletons.push(skeleton);
   world.update(.01);
-  assert.equal(enemy.hp, 2);
+  assert.equal(enemy.hp, 5);
   step(world, .55);
   assert.equal(skeleton.hp, 14);
   step(world, .6);
+  assert.equal(enemy.hp, 2);
+  step(world, 1.2);
   assert.equal(enemy.hp, 0);
 });
 
@@ -427,11 +623,11 @@ test("skeleton attacks have a slightly longer cooldown", () => {
   Object.assign(world.player, { x: 1000, y: 1210 });
   world.skeletons.push({ x: 155, y: 1210, w: 34, h: 70, hp: 20, dir: 1, vx: 0, vy: 0, grounded: true, climbing: false, cooldown: 0, hit: 0 });
   world.update(.01);
-  assert.equal(enemy.hp, 94);
+  assert.equal(enemy.hp, 97);
   step(world, 1);
-  assert.equal(enemy.hp, 94);
+  assert.equal(enemy.hp, 97);
   step(world, .15);
-  assert.equal(enemy.hp, 88);
+  assert.equal(enemy.hp, 94);
 });
 
 test("skeletons follow across gaps and climb ladders in both directions", () => {
@@ -533,13 +729,13 @@ test("a skeleton jumps through a platform from below and lands on top", () => {
   }
 });
 
-test("the complete second-level route reaches the upper exit", () => {
+test("the complete second-level route reaches the next level", () => {
   const world = new World({ random: () => 1 });
   world.loadLevel(2);
   for (const enemy of world.enemies) world.damageEnemy(enemy, 8);
   const walkTo = target => {
     let frames = 0;
-    while (Math.abs(world.player.x - target) > 4 && world.state === "playing" && frames++ < 4000) {
+    while (Math.abs(world.player.x - target) > 4 && world.level === 2 && world.state === "playing" && frames++ < 4000) {
       world.update(1 / 120, input([world.player.x < target ? "KeyD" : "KeyA"]));
     }
     assert.ok(frames < 4000, `Could not reach ${target}`);
@@ -557,17 +753,51 @@ test("the complete second-level route reaches the upper exit", () => {
   walkTo(2313);
   step(world, 1.4, ["KeyW"]);
   walkTo(world.exit.x);
-  assert.equal(world.state, "won");
+  assert.equal(world.level, 3);
+  assert.equal(world.state, "playing");
   assert.equal(world.player.hp, 15);
 });
 
-test("clearing level two awards one last coin and wins the run", () => {
+test("clearing level two awards a coin and continues the run", () => {
   const world = new World({ random: () => 1 });
   world.loadLevel(2);
   world.coins = 3;
   for (const enemy of world.enemies) world.damageEnemy(enemy, 8);
   Object.assign(world.player, { x: world.exit.x, y: world.exit.y - 70 });
   world.update(.01);
-  assert.equal(world.state, "won");
+  assert.equal(world.level, 3);
+  assert.equal(world.state, "playing");
   assert.equal(world.coins, 4);
+});
+
+test("levels keep growing and remain playable beyond level two", () => {
+  const world = new World({ seed: 12345 });
+  let previousWidth = 0;
+  let previousEnemies = 0;
+  for (let level = 1; level <= 5; level++) {
+    assert.ok(world.width > previousWidth);
+    assert.ok(world.enemies.length > previousEnemies);
+    previousWidth = world.width;
+    previousEnemies = world.enemies.length;
+    for (const enemy of world.enemies) world.damageEnemy(enemy, enemy.hp);
+    Object.assign(world.player, { x: world.exit.x, y: world.exit.y - world.player.h });
+    world.update(.01);
+    assert.equal(world.level, level + 1);
+    assert.equal(world.state, "playing");
+  }
+});
+
+test("generated levels have different terrain for different seeds", () => {
+  const first = new World({ seed: 1 });
+  const second = new World({ seed: 2 });
+  const repeat = new World({ seed: 1 });
+  assert.notDeepEqual(first.platforms, second.platforms);
+  assert.deepEqual(first.platforms, repeat.platforms);
+  assert.notDeepEqual(first.enemies.slice(1).map(({ x, y }) => [x, y]),
+    second.enemies.slice(1).map(({ x, y }) => [x, y]));
+  first.loadLevel(2);
+  second.loadLevel(2);
+  assert.notDeepEqual(first.platforms, second.platforms);
+  assert.equal(first.enemies.length, 16);
+  assert.equal(first.enemies.filter(enemy => enemy.type === "boor").length, 5);
 });
